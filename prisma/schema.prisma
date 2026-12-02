@@ -267,6 +267,7 @@ model Invoice {
   aiConfidence      Float?
   aiNotes           String?
   sentToAccountant  Boolean   @default(false)
+  isDeposit         Boolean   @default(false)
   createdAt         DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

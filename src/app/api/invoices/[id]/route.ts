@@ -277,6 +277,15 @@ export async function PUT(
         include: INVOICE_INCLUDE,
       });
       return NextResponse.json(invoice);
+
+    // Allow isDeposit toggle regardless of status
+    } else if (body.isDeposit !== undefined && Object.keys(body).length === 1) {
+      const invoice = await prisma.invoice.update({
+        where: { id },
+        data: { isDeposit: body.isDeposit },
+        include: INVOICE_INCLUDE,
+      });
+      return NextResponse.json(invoice);
     }
 
 

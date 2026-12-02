@@ -66,6 +66,7 @@ export function InvoiceUpload({
     filePath: string;
     aiConfidence: number | null;
     aiNotes: string | null;
+    isDeposit: boolean;
   }
   const [reviewedInvoices, setReviewedInvoices] = useState<ReviewedInvoice[]>([]);
 
@@ -84,6 +85,8 @@ export function InvoiceUpload({
   const [approverId, setApproverId] = useState("");
   const [approver, setApprover] = useState("");
   const [submittedBy, setSubmittedBy] = useState("");
+  const [isDeposit, setIsDeposit] = useState(false);
+  const [multiIsDeposit, setMultiIsDeposit] = useState<boolean[]>([]);
 
   // Lookups
   const [projects, setProjects] = useState<Project[]>([]);
@@ -119,6 +122,8 @@ export function InvoiceUpload({
         setApproverId("");
         setApprover("");
         setSubmittedBy(user?.name ?? "");
+        setIsDeposit(false);
+        setMultiIsDeposit([]);
         setIsDragging(false);
       }
       onOpenChange(isOpen);
@@ -258,6 +263,7 @@ export function InvoiceUpload({
     setAmount(pf.aiResult.amount);
     setDate(pf.aiResult.date);
     setDescription(pf.aiResult.description);
+    setIsDeposit(false);
     if (!projectId && pf.aiResult.suggestedProjectId) setSelectedProjectId(pf.aiResult.suggestedProjectId);
     if (pf.aiResult.suggestedLineItemId) setSelectedLineItemId(pf.aiResult.suggestedLineItemId);
     else setSelectedLineItemId("");
@@ -351,6 +357,7 @@ export function InvoiceUpload({
       if (queue.length === 1 && allProcessed.length > 1) {
         setMultiInvoices(allProcessed.map((p) => p.aiResult));
         setMultiSelected(allProcessed.map(() => true));
+        setMultiIsDeposit(allProcessed.map(() => false));
         setStep("multi-review");
         return;
       }
@@ -387,6 +394,7 @@ export function InvoiceUpload({
       filePath,
       aiConfidence: aiResult?.confidence ?? null,
       aiNotes: aiResult?.reasoning ?? null,
+      isDeposit,
     };
   };
 
@@ -464,6 +472,7 @@ export function InvoiceUpload({
           filePath: inv.filePath,
           aiConfidence: inv.aiConfidence,
           aiNotes: inv.aiNotes,
+          isDeposit: inv.isDeposit,
         };
 
         if (submitForApproval) {
@@ -542,7 +551,8 @@ export function InvoiceUpload({
       const dupeWarnings: string[] = [];
       const approverUser = users.find((u) => u.id === approverId);
 
-      for (const inv of selected) {
+      for (const [invIdx, inv] of selected.entries()) {
+        const originalIdx = multiInvoices.findIndex((m) => m === inv);
         const body: Record<string, unknown> = {
           vendorName: inv.vendorName,
           invoiceNumber: inv.invoiceNumber || null,
@@ -554,7 +564,9 @@ export function InvoiceUpload({
           filePath,
           aiConfidence: inv.confidence ?? null,
           aiNotes: inv.reasoning ?? null,
+          isDeposit: multiIsDeposit[originalIdx] ?? false,
         };
+        void invIdx;
 
         if (submitForApproval) {
           body.status = "Submitted";
@@ -827,6 +839,16 @@ export function InvoiceUpload({
               />
             </div>
 
+            <label className="flex items-center gap-2.5 cursor-pointer select-none w-fit">
+              <input
+                type="checkbox"
+                checked={isDeposit}
+                onChange={(e) => setIsDeposit(e.target.checked)}
+                className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
+              />
+              <span className="text-sm font-medium">Deposit (may be refunded)</span>
+            </label>
+
             {/* Project selector — only shown if not already in a project context */}
             {!projectId && (
               <div className="space-y-2">
@@ -972,6 +994,7 @@ export function InvoiceUpload({
                     <th className="py-2 px-3 text-right">Amount</th>
                     <th className="py-2 px-3">Date</th>
                     <th className="py-2 px-3">Description</th>
+                    <th className="py-2 px-3">Deposit</th>
                     <th className="py-2 px-3">Confidence</th>
                   </tr>
                 </thead>
@@ -992,6 +1015,14 @@ export function InvoiceUpload({
                       <td className="py-2 px-3 text-right">${inv.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                       <td className="py-2 px-3">{inv.date}</td>
                       <td className="py-2 px-3 max-w-[200px] truncate">{inv.description}</td>
+                      <td className="py-2 px-3">
+                        <input
+                          type="checkbox"
+                          checked={multiIsDeposit[idx] ?? false}
+                          onChange={(e) => setMultiIsDeposit((prev) => prev.map((v, i) => i === idx ? e.target.checked : v))}
+                          className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
+                        />
+                      </td>
                       <td className="py-2 px-3">{confidenceBadge(inv.confidence)}</td>
                     </tr>
                   ))}

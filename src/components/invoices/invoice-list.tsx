@@ -358,6 +358,11 @@ export function InvoiceList({
                 Credit
               </span>
             )}
+            {row.original.isDeposit && (
+              <span className="text-[10px] font-semibold uppercase tracking-wide bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded">
+                Deposit
+              </span>
+            )}
           </span>
         );
       },

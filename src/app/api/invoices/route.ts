@@ -121,6 +121,7 @@ export async function POST(request: NextRequest) {
         budgetLineItemId: body.budgetLineItemId ?? null,
         aiConfidence: body.aiConfidence ?? null,
         aiNotes: body.aiNotes ?? null,
+        isDeposit: body.isDeposit === true,
         approver: body.approver ?? null,
         approverId: body.approverId ?? null,
         submittedBy: body.submittedBy ?? null,
