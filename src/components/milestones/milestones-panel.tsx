@@ -109,8 +109,8 @@ export function MilestonesPanel({ projectId }: MilestonesPanelProps) {
   const [invoiceUsers, setInvoiceUsers] = useState<{ id: string; name: string }[]>([]);
   const [nextInvoiceNumber, setNextInvoiceNumber] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
-  const [teamBonused, setTeamBonused] = useState(false);
-  const [isTogglingBonus, setIsTogglingBonus] = useState(false);
+  const [bonusNotes, setBonusNotes] = useState("");
+  const [bonusNotesDraft, setBonusNotesDraft] = useState("");
 
   const { toast } = useToast();
   const { canEdit, user } = useAuth();
@@ -124,7 +124,10 @@ export function MilestonesPanel({ projectId }: MilestonesPanelProps) {
       if (!msRes.ok) throw new Error();
       const [data, proj] = await Promise.all([msRes.json(), projRes.json()]);
       setMilestones(data);
-      if (proj?.teamBonused !== undefined) setTeamBonused(proj.teamBonused);
+      if (proj?.bonusNotes !== undefined) {
+        setBonusNotes(proj.bonusNotes ?? "");
+        setBonusNotesDraft(proj.bonusNotes ?? "");
+      }
     } catch {
       toast({ title: "Error", description: "Failed to load milestones", variant: "destructive" });
     } finally {
@@ -240,20 +243,20 @@ export function MilestonesPanel({ projectId }: MilestonesPanelProps) {
     }
   };
 
-  const handleToggleBonused = async () => {
-    setIsTogglingBonus(true);
+  const handleSaveBonusNotes = async (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed === bonusNotes) return;
     try {
       const res = await fetch(`/api/projects/${projectId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teamBonused: !teamBonused }),
+        body: JSON.stringify({ bonusNotes: trimmed || null }),
       });
       if (!res.ok) throw new Error();
-      setTeamBonused((v) => !v);
+      setBonusNotes(trimmed);
     } catch {
-      toast({ title: "Error", description: "Failed to update bonus status", variant: "destructive" });
-    } finally {
-      setIsTogglingBonus(false);
+      toast({ title: "Error", description: "Failed to save bonus notes", variant: "destructive" });
+      setBonusNotesDraft(bonusNotes);
     }
   };
 
@@ -610,38 +613,34 @@ export function MilestonesPanel({ projectId }: MilestonesPanelProps) {
             </div>
           )}
 
-          {/* Project-level team bonus toggle */}
+          {/* Project-level bonus notes */}
           {milestones.length > 0 && (
-            <div className={`mt-4 pt-4 border-t border-border flex items-center justify-between ${
-              teamBonused ? "" : completedCount === milestones.length ? "text-amber-500" : ""
+            <div className={`mt-4 pt-4 border-t border-border ${
+              !bonusNotes && completedCount === milestones.length ? "text-amber-500" : ""
             }`}>
-              <div>
-                <p className="text-sm font-medium">Project Completion Bonus</p>
-              </div>
-              <button
-                onClick={() => canEdit && !isTogglingBonus && handleToggleBonused()}
-                disabled={!canEdit || isTogglingBonus}
-                className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                  canEdit && !isTogglingBonus ? "cursor-pointer" : "cursor-default opacity-60"
-                } ${
-                  teamBonused
-                    ? "bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25"
+              <p className={`text-sm font-medium mb-1.5 ${bonusNotes ? "text-indigo-400" : ""}`}>
+                Project Completion Bonus
+              </p>
+              <input
+                type="text"
+                value={bonusNotesDraft}
+                onChange={(e) => setBonusNotesDraft(e.target.value)}
+                onBlur={(e) => handleSaveBonusNotes(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                placeholder={
+                  !bonusNotes && completedCount === milestones.length
+                    ? "All milestones complete — enter what was paid..."
+                    : "Enter what was paid..."
+                }
+                disabled={!canEdit}
+                className={`w-full text-sm px-3 py-2 rounded-md border transition-colors bg-background focus:outline-none focus:ring-2 focus:ring-ring ${
+                  bonusNotes
+                    ? "border-indigo-400/50 text-indigo-400 placeholder:text-indigo-400/40"
                     : completedCount === milestones.length
-                    ? "bg-amber-400/15 text-amber-500 hover:bg-amber-400/25"
-                    : "bg-muted/50 text-muted-foreground hover:bg-muted"
-                }`}
-              >
-                <div className={`h-5 w-5 rounded border-2 flex items-center justify-center transition-colors ${
-                  teamBonused ? "bg-indigo-500 border-indigo-500" : "border-current"
-                }`}>
-                  {teamBonused && (
-                    <svg className="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
-                </div>
-                {teamBonused ? "Bonus Paid" : "Mark as Paid"}
-              </button>
+                    ? "border-amber-400/50 placeholder:text-amber-500/60"
+                    : "border-border text-foreground placeholder:text-muted-foreground"
+                } disabled:opacity-60 disabled:cursor-default`}
+              />
             </div>
           )}
         </CardContent>

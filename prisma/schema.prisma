@@ -88,7 +88,7 @@ model Project {
   holdStartDate    DateTime?
   holdEndDate      DateTime?
   completionNotes  String?
-  teamBonused      Boolean   @default(false)
+  bonusNotes       String?
 
   // Turnover date tracking
   projectedTurnoverDate DateTime?

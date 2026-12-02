@@ -27,8 +27,7 @@ interface MilestoneWithProject {
   expectedDate: string | null;
   completedDate: string | null;
   status: string;
-  teamBonused: boolean;
-  project: { id: string; name: string; address: string; status: string; teamBonused: boolean };
+  project: { id: string; name: string; address: string; status: string; bonusNotes: string | null };
 }
 
 const PIE_COLORS = ["#10b981", "#64748b"];
@@ -308,7 +307,7 @@ export default function MilestonesOverviewPage() {
         const pPaid = pMilestones.reduce((s, m) => s + m.paidAmount, 0);
         const pCompleted = pMilestones.filter((m) => m.status === "Completed").length;
         const allComplete = pMilestones.length > 0 && pCompleted === pMilestones.length;
-        const bonusPending = allComplete && !project.teamBonused;
+        const bonusPending = allComplete && !project.bonusNotes;
 
         return (
           <Card

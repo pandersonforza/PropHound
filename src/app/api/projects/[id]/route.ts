@@ -88,7 +88,7 @@ export async function PUT(
         ...(body.holdStartDate !== undefined && { holdStartDate: body.holdStartDate ? new Date(body.holdStartDate) : null }),
         ...(body.holdEndDate !== undefined && { holdEndDate: body.holdEndDate ? new Date(body.holdEndDate) : null }),
         ...(body.completionNotes !== undefined && { completionNotes: body.completionNotes }),
-        ...(body.teamBonused !== undefined && { teamBonused: body.teamBonused }),
+        ...(body.bonusNotes !== undefined && { bonusNotes: body.bonusNotes ?? null }),
         ...(body.projectedTurnoverDate !== undefined && { projectedTurnoverDate: body.projectedTurnoverDate ? new Date(body.projectedTurnoverDate) : null }),
         ...(body.actualTurnoverDate !== undefined && { actualTurnoverDate: body.actualTurnoverDate ? new Date(body.actualTurnoverDate) : null }),
         ...(body.estimatedClosingDate !== undefined && { estimatedClosingDate: body.estimatedClosingDate ? new Date(body.estimatedClosingDate) : null }),
