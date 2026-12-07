@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Download, Search } from "lucide-react";
+import { Download, Search, BarChart2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectNative } from "@/components/ui/select";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { useGroups } from "@/hooks/use-groups";
 import { exportReportToExcel, type ProjectCostRow } from "@/lib/reports-export";
+import { ChrisReportDialog } from "@/components/reports/chris-report-dialog";
 
 function fmt(n: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
@@ -21,6 +22,7 @@ export default function ReportsPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [rows, setRows] = useState<ProjectCostRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [chrisReportOpen, setChrisReportOpen] = useState(false);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleSearchChange = useCallback((val: string) => {
@@ -77,10 +79,21 @@ export default function ReportsPage() {
           <h1 className="text-3xl font-bold">Reports</h1>
           <p className="text-muted-foreground mt-1">Filter projects and export cost data to Excel.</p>
         </div>
-        <Button onClick={handleExport} disabled={rows.length === 0} className="gap-2">
-          <Download className="h-4 w-4" />
-          Export Excel
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setChrisReportOpen(true)}
+            disabled={rows.length === 0}
+            className="gap-2"
+          >
+            <BarChart2 className="h-4 w-4" />
+            Chris Report
+          </Button>
+          <Button onClick={handleExport} disabled={rows.length === 0} className="gap-2">
+            <Download className="h-4 w-4" />
+            Export Excel
+          </Button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -173,6 +186,14 @@ export default function ReportsPage() {
           )}
         </table>
       </div>
+
+      <ChrisReportDialog
+        open={chrisReportOpen}
+        onOpenChange={setChrisReportOpen}
+        group={group}
+        status={status}
+        search={debouncedSearch}
+      />
     </div>
   );
 }
