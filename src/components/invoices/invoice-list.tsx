@@ -22,6 +22,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/utils";
 import { Plus, ExternalLink, Trash2, DollarSign, FileText, FileDown, SlidersHorizontal, X, Archive, LoaderCircle, ClipboardList, CheckSquare, Square } from "lucide-react";
 import { SelectNative } from "@/components/ui/select";
+import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { useAuth } from "@/hooks/use-auth";
 import { InvoiceApprovalDialog } from "@/components/invoices/invoice-approval-dialog";
 import { useGroups } from "@/hooks/use-groups";
@@ -69,6 +70,8 @@ export function InvoiceList({
   const [vendorFilter, setVendorFilter] = useState<string>("");
   const [lineItemFilter, setLineItemFilter] = useState<string>(initialLineItemFilter);
   const [unsentFilter, setUnsentFilter] = useState(false);
+  const [dateFrom, setDateFrom] = useState<Date | undefined>(undefined);
+  const [dateTo, setDateTo] = useState<Date | undefined>(undefined);
   const [filtersOpen, setFiltersOpen] = useState(!!initialLineItemFilter);
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
@@ -218,6 +221,8 @@ export function InvoiceList({
     vendorFilter !== "",
     lineItemFilter !== "",
     unsentFilter,
+    !!dateFrom,
+    !!dateTo,
   ].filter(Boolean).length;
 
   const filteredInvoices = useMemo(() => localInvoices.filter((inv) => {
@@ -226,8 +231,17 @@ export function InvoiceList({
     if (vendorFilter && inv.vendorName !== vendorFilter) return false;
     if (lineItemFilter && inv.lineItem?.id !== lineItemFilter) return false;
     if (unsentFilter && inv.sentToAccountant) return false;
+    if (dateFrom || dateTo) {
+      const invDate = new Date(inv.date).getTime();
+      if (dateFrom && invDate < dateFrom.getTime()) return false;
+      if (dateTo) {
+        const endOfDay = new Date(dateTo);
+        endOfDay.setHours(23, 59, 59, 999);
+        if (invDate > endOfDay.getTime()) return false;
+      }
+    }
     return true;
-  }), [localInvoices, statusFilter, groupFilter, vendorFilter, lineItemFilter, unsentFilter]);
+  }), [localInvoices, statusFilter, groupFilter, vendorFilter, lineItemFilter, unsentFilter, dateFrom, dateTo]);
 
   // Apply the search-bar filter on top of the dropdown filters so exports match what's visible
   const exportInvoices = useMemo(() => {
@@ -606,7 +620,7 @@ export function InvoiceList({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => { setStatusFilter("All"); setGroupFilter("All"); setVendorFilter(""); setLineItemFilter(""); setUnsentFilter(false); }}
+              onClick={() => { setStatusFilter("All"); setGroupFilter("All"); setVendorFilter(""); setLineItemFilter(""); setUnsentFilter(false); setDateFrom(undefined); setDateTo(undefined); }}
               className="gap-1 text-muted-foreground"
             >
               <X className="h-3.5 w-3.5" />
@@ -676,6 +690,14 @@ export function InvoiceList({
                   ...uniqueLineItems.map(([label, value]) => ({ value, label })),
                 ]}
                 className="w-[280px]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">Date Range</label>
+              <DateRangePicker
+                from={dateFrom}
+                to={dateTo}
+                onChange={({ from, to }) => { setDateFrom(from); setDateTo(to); }}
               />
             </div>
           </div>
