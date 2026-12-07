@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import type { DocumentProps } from "@react-pdf/renderer";
 import {
   Dialog,
   DialogContent,
@@ -100,7 +101,7 @@ export function ChrisReportDialog({ open, onOpenChange, group, status, search }:
         }),
       });
 
-      const blob = await pdf(doc).toBlob();
+      const blob = await pdf(doc as React.ReactElement<DocumentProps>).toBlob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
