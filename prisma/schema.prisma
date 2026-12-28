@@ -364,6 +364,12 @@ model Group {
   createdAt DateTime @default(now())
 }
 
+model DevFeeCounter {
+  id         String   @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
 model CloseoutItem {
   id         String    @id @default(cuid())
   projectId  String

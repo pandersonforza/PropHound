@@ -7,25 +7,20 @@ import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SelectNative } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { formatCurrency } from "@/lib/utils";
-
-interface UserOption {
-  id: string;
-  name: string;
-}
 
 interface LineItem {
   description: string;
   amount: string;
 }
 
-interface CreatedInvoice {
-  id: string;
+interface GeneratedInvoice {
   invoiceNumber: string;
+  projectName: string;
   amount: number;
+  url: string;
 }
 
 const today = () => new Date().toISOString().split("T")[0];
@@ -36,18 +31,15 @@ export default function DevFeesPage() {
   const router = useRouter();
   const { toast } = useToast();
 
-  const [users, setUsers] = useState<UserOption[]>([]);
   const [nextNumber, setNextNumber] = useState("");
-
   const [projectName, setProjectName] = useState("");
   const [projectAddress, setProjectAddress] = useState("");
   const [vendorName, setVendorName] = useState("Forza Development");
   const [remitTo, setRemitTo] = useState("2180 S 1300 E #240, Salt Lake City, UT 84106");
   const [date, setDate] = useState(today());
-  const [approverId, setApproverId] = useState("");
   const [lines, setLines] = useState<LineItem[]>([emptyLine()]);
-  const [isSaving, setIsSaving] = useState(false);
-  const [created, setCreated] = useState<CreatedInvoice[]>([]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generated, setGenerated] = useState<GeneratedInvoice[]>([]);
 
   const isAdmin = user?.role === "admin";
 
@@ -62,12 +54,7 @@ export default function DevFeesPage() {
       .catch(() => {});
 
   useEffect(() => {
-    if (!isAdmin) return;
-    fetch("/api/auth/users")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((u: UserOption[]) => setUsers(Array.isArray(u) ? u : []))
-      .catch(() => setUsers([]));
-    loadNextNumber();
+    if (isAdmin) loadNextNumber();
   }, [isAdmin]);
 
   if (authLoading || !user || !isAdmin) return null;
@@ -75,15 +62,15 @@ export default function DevFeesPage() {
   const parsedLines = lines.map((l) => ({ description: l.description.trim(), amount: parseFloat(l.amount) }));
   const linesValid = parsedLines.every((l) => l.description && Number.isFinite(l.amount) && l.amount !== 0);
   const total = parsedLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-  const canSubmit = !!projectName.trim() &&!!vendorName.trim() && !!date && linesValid && !isSaving;
+  const canSubmit = !!projectName.trim() && !!vendorName.trim() && !!date && linesValid && !isGenerating;
 
   const updateLine = (i: number, patch: Partial<LineItem>) =>
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
 
-  const handleCreate = async () => {
-    setIsSaving(true);
+  const handleGenerate = async () => {
+    setIsGenerating(true);
     try {
-      const res = await fetch("/api/invoices/dev-fee", {
+      const res = await fetch("/api/invoices/dev-fee/one-off", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -92,7 +79,6 @@ export default function DevFeesPage() {
           vendorName,
           date,
           remitTo: remitTo.trim() || undefined,
-          approverId: approverId || undefined,
           lineItems: parsedLines,
         }),
       });
@@ -102,9 +88,16 @@ export default function DevFeesPage() {
         try { detail = (JSON.parse(raw) as { error?: string }).error ?? ""; } catch { /* non-JSON body */ }
         throw new Error(`${detail || raw.replace(/<[^>]*>/g, " ").trim().slice(0, 200) || "No response body"} (HTTP ${res.status})`);
       }
-      const inv = (await res.json()) as CreatedInvoice;
-      setCreated((prev) => [inv, ...prev]);
-      toast({ title: "Dev fee invoice created", description: `${inv.invoiceNumber}: ${formatCurrency(inv.amount)}` });
+
+      const invoiceNumber = res.headers.get("X-Invoice-Number") ?? "DevFeeInvoice";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `DevFeeInvoice_${invoiceNumber}.pdf`;
+      a.click();
+
+      setGenerated((prev) => [{ invoiceNumber, projectName: projectName.trim(), amount: total, url }, ...prev]);
+      toast({ title: "Invoice generated", description: `${invoiceNumber}: ${formatCurrency(total)}` });
       setProjectName("");
       setProjectAddress("");
       setLines([emptyLine()]);
@@ -112,11 +105,11 @@ export default function DevFeesPage() {
     } catch (err) {
       toast({
         title: "Error",
-        description: err instanceof Error ? err.message : "Failed to create invoice",
+        description: err instanceof Error ? err.message : "Failed to generate invoice",
         variant: "destructive",
       });
     } finally {
-      setIsSaving(false);
+      setIsGenerating(false);
     }
   };
 
@@ -125,7 +118,7 @@ export default function DevFeesPage() {
       <div>
         <h1 className="text-3xl font-bold">Dev Fee Invoices</h1>
         <p className="text-muted-foreground mt-1">
-          Generate a one-off dev fee invoice with custom line items. It is created as Submitted and appears in the Invoices tab.
+          Generate a one-off dev fee invoice PDF with custom line items. Nothing is saved to the Invoices tab; only the invoice number is remembered so the next one continues the sequence.
         </p>
       </div>
 
@@ -165,17 +158,6 @@ export default function DevFeesPage() {
             <div className="space-y-1.5 md:col-span-2">
               <Label>Remit To</Label>
               <Input value={remitTo} onChange={(e) => setRemitTo(e.target.value)} />
-            </div>
-            <div className="space-y-1.5 md:col-span-2">
-              <Label>Approver (optional)</Label>
-              <SelectNative
-                value={approverId}
-                onChange={(e) => setApproverId(e.target.value)}
-                options={[
-                  { value: "", label: "No approver" },
-                  ...users.map((u) => ({ value: u.id, label: u.name })),
-                ]}
-              />
             </div>
           </div>
 
@@ -220,28 +202,28 @@ export default function DevFeesPage() {
           </div>
 
           <div className="flex justify-end">
-            <Button onClick={handleCreate} disabled={!canSubmit} className="gap-2">
-              {isSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}
-              Create Invoice
+            <Button onClick={handleGenerate} disabled={!canSubmit} className="gap-2">
+              {isGenerating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+              Generate PDF
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      {created.length > 0 && (
+      {generated.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Created This Session</CardTitle>
+            <CardTitle>Generated This Session</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {created.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between text-sm border-b border-border/50 pb-2 last:border-0 last:pb-0">
+            {generated.map((inv) => (
+              <div key={inv.invoiceNumber} className="flex items-center justify-between gap-4 text-sm border-b border-border/50 pb-2 last:border-0 last:pb-0">
                 <span className="font-medium">{inv.invoiceNumber}</span>
+                <span className="flex-1 truncate text-muted-foreground">{inv.projectName}</span>
                 <span className="tabular-nums">{formatCurrency(inv.amount)}</span>
                 <a
-                  href={`/api/invoices/dev-fee/${inv.id}/pdf`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href={inv.url}
+                  download={`DevFeeInvoice_${inv.invoiceNumber}.pdf`}
                   className="inline-flex items-center gap-1.5 text-primary hover:underline"
                 >
                   <FileDown className="h-4 w-4" />
