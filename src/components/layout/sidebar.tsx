@@ -24,6 +24,7 @@ const navItems: NavItem[] = [
   { href: "/milestones", label: "Milestones" },
   { href: "/track-record", label: "Track Record" },
   { href: "/reports", label: "Reports" },
+  { href: "/dev-fees", label: "Dev Fees", adminOnly: true },
   { href: "/admin", label: "Admin", adminOnly: true },
 ];
 

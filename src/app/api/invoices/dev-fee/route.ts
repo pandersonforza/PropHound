@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json() as {
       projectId: string;
-      milestoneIds: string[];
+      milestoneIds?: string[];
+      lineItems?: { description: string; amount: number }[];
       vendorName: string;
       date: string;
       remitTo?: string;
@@ -54,9 +55,21 @@ export async function POST(request: NextRequest) {
     };
 
     const { projectId, milestoneIds, vendorName, date } = body;
+    const isOneOff = Array.isArray(body.lineItems) && body.lineItems.length > 0;
 
-    if (!projectId || !milestoneIds?.length || !vendorName?.trim() || !date) {
+    if (!projectId || !vendorName?.trim() || !date || (!isOneOff && !milestoneIds?.length)) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    }
+
+    if (isOneOff && user.role !== 'admin') {
+      return NextResponse.json({ error: 'Only admins can create one-off dev fee invoices' }, { status: 403 });
+    }
+
+    const oneOffItems = isOneOff
+      ? body.lineItems!.map((li) => ({ name: String(li.description ?? '').trim(), devFee: Number(li.amount) }))
+      : [];
+    if (isOneOff && oneOffItems.some((li) => !li.name || !Number.isFinite(li.devFee) || li.devFee === 0)) {
+      return NextResponse.json({ error: 'Each line item needs a description and a non-zero amount' }, { status: 400 });
     }
 
     const parsedDate = new Date(date);
@@ -64,24 +77,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
     }
 
-    // Fetch milestones + project info in parallel
+    // Fetch milestones + project info in parallel (one-off invoices skip milestones)
     const [milestones, project] = await Promise.all([
-      prisma.milestone.findMany({
-        where: { id: { in: milestoneIds }, projectId },
-        select: { id: true, name: true, devFee: true },
-        orderBy: { sortOrder: 'asc' },
-      }),
+      isOneOff
+        ? Promise.resolve([] as { id: string; name: string; devFee: number }[])
+        : prisma.milestone.findMany({
+            where: { id: { in: milestoneIds }, projectId },
+            select: { id: true, name: true, devFee: true },
+            orderBy: { sortOrder: 'asc' },
+          }),
       prisma.project.findUnique({
         where: { id: projectId },
         select: { name: true, address: true },
       }),
     ]);
 
-    if (milestones.length === 0) {
+    if (!isOneOff && milestones.length === 0) {
       return NextResponse.json({ error: 'No matching milestones found' }, { status: 404 });
     }
+    if (isOneOff && !project) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+    }
 
-    const totalAmount = milestones.reduce((sum, m) => sum + m.devFee, 0);
+    // One-off line items render in the PDF exactly like milestone rows
+    const lines = isOneOff ? oneOffItems : milestones.map((m) => ({ name: m.name, devFee: m.devFee }));
+    const totalAmount = lines.reduce((sum, l) => sum + l.devFee, 0);
 
     // Resolve optional approver
     let approverName: string | null = null;
@@ -96,15 +116,15 @@ export async function POST(request: NextRequest) {
     // Generate invoice number
     const invoiceNumber = formatDevFeeNumber(await getNextDevFeeNumber());
 
-    const milestoneLines = milestones
-      .map((m) => `${m.name}: $${m.devFee.toFixed(2)}`)
+    const milestoneLines = lines
+      .map((l) => `${l.name}: $${l.devFee.toFixed(2)}`)
       .join('\n');
 
     // Store project + milestone metadata in aiNotes so the PDF endpoint can use it
     const pdfMeta = JSON.stringify({
       projectName: project?.name ?? '',
       projectAddress: project?.address ?? '',
-      milestones: milestones.map((m) => ({ name: m.name, devFee: m.devFee })),
+      milestones: lines,
       approverName,
       remitTo: body.remitTo ?? null,
     });
@@ -115,7 +135,7 @@ export async function POST(request: NextRequest) {
         invoiceNumber,
         amount: totalAmount,
         date: parsedDate,
-        description: `Dev Fee: ${milestones.map((m) => m.name).join(', ')}`,
+        description: `Dev Fee: ${lines.map((l) => l.name).join(', ')}`,
         projectId,
         status: 'Submitted',
         approverId: body.approverId ?? null,
@@ -123,7 +143,9 @@ export async function POST(request: NextRequest) {
         submittedBy: user.name,
         submittedById: user.id,
         submittedDate: new Date(),
-        aiNotes: `Dev Fee Invoice\n\nMilestones:\n${milestoneLines}\n\n__devFeeMilestoneIds__${JSON.stringify(milestones.map((m) => m.id))}\n\n__devFeePdfMeta__${pdfMeta}`,
+        aiNotes: isOneOff
+          ? `Dev Fee Invoice (one-off)\n\nLine items:\n${milestoneLines}\n\n__devFeePdfMeta__${pdfMeta}`
+          : `Dev Fee Invoice\n\nMilestones:\n${milestoneLines}\n\n__devFeeMilestoneIds__${JSON.stringify(milestones.map((m) => m.id))}\n\n__devFeePdfMeta__${pdfMeta}`,
       },
     });
 
