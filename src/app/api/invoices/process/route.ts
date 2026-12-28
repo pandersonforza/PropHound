@@ -116,7 +116,7 @@ Required JSON structure — ALWAYS return an object with an "invoices" array, ev
 }
 
 Guidelines:
-- If the PDF contains multiple invoices (different vendors, invoice numbers, or clearly separated sections), extract EACH one as a separate entry in the array.
+- If the PDF contains multiple invoices (different vendors, invoice numbers, or clearly separated sections), extract EACH one as a separate entry in the array. Never list the same invoice twice: a multi-page invoice, a remittance slip, or a duplicate copy of an invoice is ONE entry.
 - Match to a project if the invoice references a job site address, project name, or other identifiable detail.
 - If no project match exists, set suggestedProjectId to null with low confidence.
 - Always extract vendorName, amount, and date even if you cannot match to a project.
@@ -207,6 +207,20 @@ Guidelines:
         );
       }
     }
+
+    // Drop repeats of the same invoice (e.g. a remittance copy or multi-page invoice read as two)
+    const seen = new Set<string>();
+    invoices = invoices.filter((inv) => {
+      const key = [
+        inv.vendorName.trim().toLowerCase(),
+        (inv.invoiceNumber ?? '').toString().trim().toLowerCase(),
+        Number(inv.amount).toFixed(2),
+        inv.date,
+      ].join('|');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 
     return NextResponse.json({ invoices });
   } catch (error) {
