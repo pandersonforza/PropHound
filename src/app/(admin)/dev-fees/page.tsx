@@ -12,11 +12,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { formatCurrency } from "@/lib/utils";
 
-interface ProjectOption {
-  id: string;
-  name: string;
-}
-
 interface UserOption {
   id: string;
   name: string;
@@ -41,11 +36,11 @@ export default function DevFeesPage() {
   const router = useRouter();
   const { toast } = useToast();
 
-  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
   const [nextNumber, setNextNumber] = useState("");
 
-  const [projectId, setProjectId] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [projectAddress, setProjectAddress] = useState("");
   const [vendorName, setVendorName] = useState("Forza Development");
   const [remitTo, setRemitTo] = useState("2180 S 1300 E #240, Salt Lake City, UT 84106");
   const [date, setDate] = useState(today());
@@ -68,10 +63,6 @@ export default function DevFeesPage() {
 
   useEffect(() => {
     if (!isAdmin) return;
-    fetch("/api/projects")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((p: ProjectOption[]) => setProjects(Array.isArray(p) ? p : []))
-      .catch(() => setProjects([]));
     fetch("/api/auth/users")
       .then((r) => (r.ok ? r.json() : []))
       .then((u: UserOption[]) => setUsers(Array.isArray(u) ? u : []))
@@ -84,7 +75,7 @@ export default function DevFeesPage() {
   const parsedLines = lines.map((l) => ({ description: l.description.trim(), amount: parseFloat(l.amount) }));
   const linesValid = parsedLines.every((l) => l.description && Number.isFinite(l.amount) && l.amount !== 0);
   const total = parsedLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-  const canSubmit = !!projectId && !!vendorName.trim() && !!date && linesValid && !isSaving;
+  const canSubmit = !!projectName.trim() &&!!vendorName.trim() && !!date && linesValid && !isSaving;
 
   const updateLine = (i: number, patch: Partial<LineItem>) =>
     setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
@@ -96,7 +87,8 @@ export default function DevFeesPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId,
+          projectName: projectName.trim(),
+          projectAddress: projectAddress.trim() || undefined,
           vendorName,
           date,
           remitTo: remitTo.trim() || undefined,
@@ -111,6 +103,8 @@ export default function DevFeesPage() {
       const inv = (await res.json()) as CreatedInvoice;
       setCreated((prev) => [inv, ...prev]);
       toast({ title: "Dev fee invoice created", description: `${inv.invoiceNumber}: ${formatCurrency(inv.amount)}` });
+      setProjectName("");
+      setProjectAddress("");
       setLines([emptyLine()]);
       loadNextNumber();
     } catch (err) {
@@ -142,15 +136,20 @@ export default function DevFeesPage() {
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5 md:col-span-2">
+            <div className="space-y-1.5">
               <Label>Project</Label>
-              <SelectNative
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                options={[
-                  { value: "", label: "Select a project..." },
-                  ...projects.map((p) => ({ value: p.id, label: p.name })),
-                ]}
+              <Input
+                placeholder="Project name"
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Project Address (optional)</Label>
+              <Input
+                placeholder="Address"
+                value={projectAddress}
+                onChange={(e) => setProjectAddress(e.target.value)}
               />
             </div>
             <div className="space-y-1.5">

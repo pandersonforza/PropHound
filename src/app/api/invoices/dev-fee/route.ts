@@ -44,7 +44,9 @@ export async function POST(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json() as {
-      projectId: string;
+      projectId?: string;
+      projectName?: string;
+      projectAddress?: string;
       milestoneIds?: string[];
       lineItems?: { description: string; amount: number }[];
       vendorName: string;
@@ -57,7 +59,9 @@ export async function POST(request: NextRequest) {
     const { projectId, milestoneIds, vendorName, date } = body;
     const isOneOff = Array.isArray(body.lineItems) && body.lineItems.length > 0;
 
-    if (!projectId || !vendorName?.trim() || !date || (!isOneOff && !milestoneIds?.length)) {
+    const typedProjectName = body.projectName?.trim() ?? '';
+
+    if (!vendorName?.trim() || !date || (isOneOff ? !typedProjectName : !projectId || !milestoneIds?.length)) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
@@ -86,17 +90,16 @@ export async function POST(request: NextRequest) {
             select: { id: true, name: true, devFee: true },
             orderBy: { sortOrder: 'asc' },
           }),
-      prisma.project.findUnique({
-        where: { id: projectId },
-        select: { name: true, address: true },
-      }),
+      isOneOff
+        ? Promise.resolve({ name: typedProjectName, address: body.projectAddress?.trim() ?? '' })
+        : prisma.project.findUnique({
+            where: { id: projectId! },
+            select: { name: true, address: true },
+          }),
     ]);
 
     if (!isOneOff && milestones.length === 0) {
       return NextResponse.json({ error: 'No matching milestones found' }, { status: 404 });
-    }
-    if (isOneOff && !project) {
-      return NextResponse.json({ error: 'Project not found' }, { status: 404 });
     }
 
     // One-off line items render in the PDF exactly like milestone rows
@@ -136,7 +139,7 @@ export async function POST(request: NextRequest) {
         amount: totalAmount,
         date: parsedDate,
         description: `Dev Fee: ${lines.map((l) => l.name).join(', ')}`,
-        projectId,
+        projectId: isOneOff ? null : projectId,
         status: 'Submitted',
         approverId: body.approverId ?? null,
         approver: approverName,
