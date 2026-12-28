@@ -97,8 +97,10 @@ export default function DevFeesPage() {
         }),
       });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error((err as { error?: string }).error || "Failed to create invoice");
+        const raw = await res.text().catch(() => "");
+        let detail = "";
+        try { detail = (JSON.parse(raw) as { error?: string }).error ?? ""; } catch { /* non-JSON body */ }
+        throw new Error(`${detail || raw.replace(/<[^>]*>/g, " ").trim().slice(0, 200) || "No response body"} (HTTP ${res.status})`);
       }
       const inv = (await res.json()) as CreatedInvoice;
       setCreated((prev) => [inv, ...prev]);
