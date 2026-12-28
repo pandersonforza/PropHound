@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SelectNative, SearchableSelect } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/toast";
-import { Loader2, Upload, FileText, Sparkles, Check } from "lucide-react";
+import { Loader2, Upload, FileText, Sparkles } from "lucide-react";
 import { useAuth, type AuthUser } from "@/hooks/use-auth";
 import type { AIInvoiceResult, Project, BudgetLineItemWithCategory } from "@/types";
 
@@ -26,7 +26,7 @@ interface UserOption {
   email: string;
 }
 
-type UploadStep = "upload" | "processing" | "review" | "multi-review" | "saving";
+type UploadStep = "upload" | "processing" | "review" | "saving";
 
 interface InvoiceUploadProps {
   open: boolean;
@@ -72,8 +72,6 @@ export function InvoiceUpload({
 
   // AI result + form state
   const [aiResult, setAiResult] = useState<AIInvoiceResult | null>(null);
-  const [multiInvoices, setMultiInvoices] = useState<AIInvoiceResult[]>([]);
-  const [multiSelected, setMultiSelected] = useState<boolean[]>([]);
   const [vendorName, setVendorName] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [amount, setAmount] = useState<number>(0);
@@ -86,7 +84,6 @@ export function InvoiceUpload({
   const [approver, setApprover] = useState("");
   const [submittedBy, setSubmittedBy] = useState("");
   const [isDeposit, setIsDeposit] = useState(false);
-  const [multiIsDeposit, setMultiIsDeposit] = useState<boolean[]>([]);
 
   // Lookups
   const [projects, setProjects] = useState<Project[]>([]);
@@ -109,8 +106,6 @@ export function InvoiceUpload({
         setReviewedInvoices([]);
         setProcessedFiles([]);
         setProcessingProgress(0);
-        setMultiInvoices([]);
-        setMultiSelected([]);
         setVendorName("");
         setInvoiceNumber("");
         setAmount(0);
@@ -123,7 +118,6 @@ export function InvoiceUpload({
         setApprover("");
         setSubmittedBy(user?.name ?? "");
         setIsDeposit(false);
-        setMultiIsDeposit([]);
         setIsDragging(false);
       }
       onOpenChange(isOpen);
@@ -353,14 +347,6 @@ export function InvoiceUpload({
         throw new Error("No invoices could be extracted");
       }
 
-      // If we ended up with multiple from multi-invoice PDFs and only 1 file, use multi-review
-      if (queue.length === 1 && allProcessed.length > 1) {
-        setMultiInvoices(allProcessed.map((p) => p.aiResult));
-        setMultiSelected(allProcessed.map(() => true));
-        setMultiIsDeposit(allProcessed.map(() => false));
-        setStep("multi-review");
-        return;
-      }
 
       // Store all processed files and start reviewing the first one
       setProcessedFiles(allProcessed);
@@ -532,97 +518,6 @@ export function InvoiceUpload({
     }
   };
 
-  // Save multiple invoices
-  const handleSaveMulti = async (submitForApproval = false) => {
-    const selected = multiInvoices.filter((_, i) => multiSelected[i]);
-    if (selected.length === 0) {
-      toast({ title: "No invoices selected", variant: "destructive" });
-      return;
-    }
-
-    if (submitForApproval && (!approverId || !submittedBy.trim())) {
-      toast({ title: "Approver required", variant: "destructive" });
-      return;
-    }
-
-    setStep("saving");
-    try {
-      let created = 0;
-      const dupeWarnings: string[] = [];
-      const approverUser = users.find((u) => u.id === approverId);
-
-      for (const [invIdx, inv] of selected.entries()) {
-        const originalIdx = multiInvoices.findIndex((m) => m === inv);
-        const body: Record<string, unknown> = {
-          vendorName: inv.vendorName,
-          invoiceNumber: inv.invoiceNumber || null,
-          amount: inv.amount,
-          date: inv.date,
-          description: inv.description,
-          projectId: projectId || selectedProjectId || inv.suggestedProjectId || null,
-          budgetLineItemId: inv.suggestedLineItemId || null,
-          filePath,
-          aiConfidence: inv.confidence ?? null,
-          aiNotes: inv.reasoning ?? null,
-          isDeposit: multiIsDeposit[originalIdx] ?? false,
-        };
-        void invIdx;
-
-        if (submitForApproval) {
-          body.status = "Submitted";
-          body.approver = approverUser?.name ?? "";
-          body.approverId = approverId;
-          body.submittedBy = submittedBy.trim();
-          body.submittedById = user?.id ?? null;
-          body.submittedDate = new Date().toISOString();
-        }
-
-        const res = await fetch("/api/invoices", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-
-        if (res.status === 409) {
-          const dupeData = await res.json();
-          const retryRes = await fetch("/api/invoices", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...body, skipDuplicateCheck: true }),
-          });
-          if (retryRes.ok) {
-            created++;
-            dupeWarnings.push(dupeData.message);
-          }
-        } else if (res.ok) {
-          created++;
-        }
-      }
-
-      if (dupeWarnings.length > 0) {
-        toast({
-          title: "⚠️ Possible duplicates detected",
-          description: dupeWarnings.join("; "),
-          variant: "destructive",
-        });
-      }
-
-      toast({
-        title: submitForApproval ? "Invoices submitted for approval" : "Invoices created",
-        description: `Created ${created} invoice${created !== 1 ? "s" : ""}`,
-      });
-      onSuccess();
-      handleOpenChange(false);
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: err instanceof Error ? err.message : "Failed to save invoices",
-        variant: "destructive",
-      });
-      setStep("multi-review");
-    }
-  };
-
   const confidenceBadge = (confidence: number) => {
     const pct = Math.round(confidence * 100);
     const color =
@@ -664,7 +559,6 @@ export function InvoiceUpload({
             {step === "upload" && "Upload Invoice"}
             {step === "processing" && "Processing Invoice(s)"}
             {step === "review" && (totalFiles > 1 ? `Review Invoice (${currentFileIndex + 1} of ${totalFiles})` : "Review Invoice Details")}
-            {step === "multi-review" && `Review ${multiInvoices.length} Invoices Found`}
             {step === "saving" && "Saving Invoice(s)"}
           </DialogTitle>
           <DialogDescription>
@@ -672,8 +566,6 @@ export function InvoiceUpload({
             {step === "processing" && "Please wait while we analyze your invoice(s)."}
             {step === "review" &&
               "Review and confirm the AI-extracted information below."}
-            {step === "multi-review" &&
-              "Multiple invoices were detected. Select which ones to create."}
             {step === "saving" && "Saving your invoice(s)..."}
           </DialogDescription>
         </DialogHeader>
@@ -978,105 +870,6 @@ export function InvoiceUpload({
               )}
             </DialogFooter>
             </div>{/* close form fields wrapper */}
-          </div>
-        )}
-
-        {/* Step: Multi-invoice review */}
-        {step === "multi-review" && multiInvoices.length > 0 && (
-          <div className="space-y-4">
-            <div className="overflow-x-auto border border-border rounded-lg">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/30 text-left text-muted-foreground">
-                    <th className="py-2 px-3 w-8"></th>
-                    <th className="py-2 px-3">Vendor</th>
-                    <th className="py-2 px-3">Invoice #</th>
-                    <th className="py-2 px-3 text-right">Amount</th>
-                    <th className="py-2 px-3">Date</th>
-                    <th className="py-2 px-3">Description</th>
-                    <th className="py-2 px-3">Deposit</th>
-                    <th className="py-2 px-3">Confidence</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {multiInvoices.map((inv, idx) => (
-                    <tr key={idx} className={`border-b border-border/50 ${multiSelected[idx] ? "" : "opacity-40"}`}>
-                      <td className="py-2 px-3">
-                        <button onClick={() => setMultiSelected(prev => prev.map((v, i) => i === idx ? !v : v))}>
-                          <div className={`h-4 w-4 rounded border-2 flex items-center justify-center transition-colors ${
-                            multiSelected[idx] ? "bg-primary border-primary" : "border-muted-foreground/40"
-                          }`}>
-                            {multiSelected[idx] && <Check className="h-2.5 w-2.5 text-white" />}
-                          </div>
-                        </button>
-                      </td>
-                      <td className="py-2 px-3 font-medium">{inv.vendorName}</td>
-                      <td className="py-2 px-3">{inv.invoiceNumber || "—"}</td>
-                      <td className="py-2 px-3 text-right">${inv.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                      <td className="py-2 px-3">{inv.date}</td>
-                      <td className="py-2 px-3 max-w-[200px] truncate">{inv.description}</td>
-                      <td className="py-2 px-3">
-                        <input
-                          type="checkbox"
-                          checked={multiIsDeposit[idx] ?? false}
-                          onChange={(e) => setMultiIsDeposit((prev) => prev.map((v, i) => i === idx ? e.target.checked : v))}
-                          className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
-                        />
-                      </td>
-                      <td className="py-2 px-3">{confidenceBadge(inv.confidence)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-primary/20 font-semibold">
-                    <td className="py-2 px-3"></td>
-                    <td className="py-2 px-3" colSpan={2}>
-                      {multiSelected.filter(Boolean).length} of {multiInvoices.length} selected
-                    </td>
-                    <td className="py-2 px-3 text-right text-primary">
-                      ${multiInvoices.filter((_, i) => multiSelected[i]).reduce((s, inv) => s + inv.amount, 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="py-2 px-3" colSpan={3}></td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-
-            {/* Project selection for unmatched invoices */}
-            {!projectId && (
-              <div className="space-y-2">
-                <Label>Default Project (for invoices without a match)</Label>
-                <SearchableSelect
-                  value={selectedProjectId}
-                  onChange={setSelectedProjectId}
-                  placeholder="Select a project"
-                  options={projectOptions}
-                />
-              </div>
-            )}
-
-            {/* Approval */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Assign Approver</Label>
-                <SelectNative
-                  value={approverId}
-                  onChange={(e) => setApproverId(e.target.value)}
-                  placeholder="Select an approver"
-                  options={approverOptions}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Submitted By</Label>
-                <Input value={submittedBy} disabled className="bg-muted" />
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button variant="outline" onClick={() => handleOpenChange(false)}>Cancel</Button>
-              <Button variant="outline" onClick={() => handleSaveMulti(false)}>Save as Drafts</Button>
-              <Button onClick={() => handleSaveMulti(true)}>Submit All for Approval</Button>
-            </DialogFooter>
           </div>
         )}
 
